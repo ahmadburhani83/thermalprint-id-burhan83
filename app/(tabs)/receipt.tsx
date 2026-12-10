@@ -1,8 +1,14 @@
 import {
   BookmarkPlus,
+  Eye,
   Plus,
   Printer,
+  Scissors,
+  ShoppingBag,
+  Store,
   Trash2,
+  Type,
+  Wallet,
 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -226,26 +232,22 @@ export default function ReceiptScreen() {
           }
         />
 
-        {/* Sub-tabs */}
+        {/* Sub-tabs (Icon-first) */}
         <View style={styles.subTabs}>
           {(
             [
-              { key: 'preview', label: 'Preview & Geser' },
-              { key: 'header', label: 'Toko' },
-              { key: 'items', label: `Item (${receipt.items.length})` },
-              { key: 'footer', label: 'Bayar' },
-            ] as { key: EditorTab; label: string }[]
-          ).map((t) => (
+              { key: 'preview', icon: Eye },
+              { key: 'header', icon: Store },
+              { key: 'items', icon: ShoppingBag },
+              { key: 'footer', icon: Wallet },
+            ] as { key: EditorTab; icon: typeof Eye }[]
+          ).map(({ key, icon: Icon }) => (
             <Pressable
-              key={t.key}
-              onPress={() => setEditorTab(t.key)}
-              style={[styles.subTabBtn, editorTab === t.key && styles.subTabBtnActive]}
+              key={key}
+              onPress={() => setEditorTab(key)}
+              style={[styles.subTabBtn, editorTab === key && styles.subTabBtnActive]}
             >
-              <Text
-                style={[styles.subTabText, editorTab === t.key && styles.subTabTextActive]}
-              >
-                {t.label}
-              </Text>
+              <Icon size={18} color={editorTab === key ? '#0F172A' : '#64748B'} />
             </Pressable>
           ))}
         </View>
@@ -253,10 +255,6 @@ export default function ReceiptScreen() {
         {/* TAB 1: PREVIEW & GESER TATA LETAK */}
         {editorTab === 'preview' && (
           <View style={styles.tabBody}>
-            <Text style={styles.hintCenter}>
-              Sentuh & geser struk di bawah untuk mengatur margin kanan/kiri/atas/bawah
-            </Text>
-
             <View style={styles.paperCenter}>
               <View
                 {...panResponder.panHandlers}
@@ -325,7 +323,10 @@ export default function ReceiptScreen() {
 
             <View style={styles.card}>
               <View style={styles.switchRow}>
-                <Text style={styles.fieldLabel}>Font Padat (Condensed)</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Type size={16} color="#475569" />
+                  <Text style={styles.fieldLabel}>Condensed</Text>
+                </View>
                 <Switch
                   value={receipt.layout.fontSize === 'condensed'}
                   onValueChange={(v) =>
@@ -337,7 +338,10 @@ export default function ReceiptScreen() {
                 />
               </View>
               <View style={styles.switchRow}>
-                <Text style={styles.fieldLabel}>Auto-Cut Kertas (80mm)</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Scissors size={16} color="#475569" />
+                  <Text style={styles.fieldLabel}>Auto-Cut</Text>
+                </View>
                 <Switch
                   value={receipt.layout.autoCut}
                   onValueChange={(v) =>

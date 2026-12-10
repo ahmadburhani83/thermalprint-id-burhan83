@@ -9,6 +9,7 @@ import {
   Minus,
   Plus,
   Printer,
+  Scissors,
   ZoomIn,
 } from 'lucide-react-native';
 import React, { useMemo, useRef, useState } from 'react';
@@ -63,7 +64,6 @@ export default function ImagePrintScreen() {
   const maxDots = PAPER_SPECS[config.paperWidthMm].maxDots;
   const dotToPreviewScale = paperPreviewWidth / maxDots;
 
-  // Interactive drag on the thermal paper preview to shift X (kiri/kanan) & Y (atas/bawah)
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -93,19 +93,13 @@ export default function ImagePrintScreen() {
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!perm.granted) {
-        Alert.alert('Izin Diperlukan', 'Berikan izin galeri/kamera untuk memilih gambar.');
+        Alert.alert('Izin Diperlukan', 'Berikan izin galeri/kamera.');
         return;
       }
 
       const result = fromCamera
-        ? await ImagePicker.launchCameraAsync({
-            mediaTypes: ['images'],
-            quality: 0.9,
-          })
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            quality: 0.9,
-          });
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.9 })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
 
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
@@ -115,19 +109,18 @@ export default function ImagePrintScreen() {
         }
       }
     } catch (err) {
-      Alert.alert('Gagal Memilih Gambar', err instanceof Error ? err.message : 'Error');
+      Alert.alert('Error', err instanceof Error ? err.message : 'Gagal memilih gambar');
     }
   };
 
   const handlePrintImage = async () => {
     if (!imageUri) {
-      Alert.alert('Pilih Gambar Dulu', 'Silakan upload atau pilih gambar sebelum mencetak.');
+      Alert.alert('Pilih Gambar', 'Tap ikon Galeri atau Kamera.');
       return;
     }
 
     setPreparing(true);
     try {
-      // Resize image to printable dot width & export base64 PNG for exact ESC/POS rasterization
       const targetWidth = Math.max(64, Math.round((maxDots * config.scalePercent) / 100));
       const manipulated = await ImageManipulator.manipulateAsync(
         imageUri,
@@ -136,26 +129,22 @@ export default function ImagePrintScreen() {
       );
 
       if (!manipulated.base64) {
-        throw new Error('Gagal mengonversi gambar ke PNG.');
+        throw new Error('Gagal memproses PNG.');
       }
 
       const rgba = decodeBase64Png(manipulated.base64);
       const escposBytes = buildImageEscPos(rgba, config);
 
       await requestPrint(escposBytes, config.paperWidthMm, 'image', (res) => {
-        Alert.alert('Cetak Gambar Selesai', res.message);
+        Alert.alert('Selesai', res.message);
       });
     } catch (err) {
-      Alert.alert(
-        'Gagal Memproses Gambar',
-        err instanceof Error ? err.message : 'Terjadi kesalahan saat konversi gambar.'
-      );
+      Alert.alert('Gagal', err instanceof Error ? err.message : 'Error cetak gambar.');
     } finally {
       setPreparing(false);
     }
   };
 
-  // Compute preview image box position inside thermal paper
   const imgPreviewW = (paperPreviewWidth * config.scalePercent) / 100;
   const imgPreviewH = Math.max(40, imgPreviewW * imageAspect);
   let basePreviewX = 0;
@@ -169,36 +158,32 @@ export default function ImagePrintScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      {/* Upload / Camera Buttons */}
-      <View style={styles.uploadRow}>
-        <Pressable onPress={() => pickImage(false)} style={styles.uploadBtn}>
-          <ImagePlus size={18} color="#0284C7" />
-          <Text style={styles.uploadBtnText}>Upload Gambar</Text>
+      {/* Icon Action Row */}
+      <View style={styles.topRow}>
+        <Pressable onPress={() => pickImage(false)} style={styles.iconAction}>
+          <ImagePlus size={20} color="#0284C7" />
+          <Text style={styles.iconActionText}>Galeri</Text>
         </Pressable>
-        <Pressable onPress={() => pickImage(true)} style={styles.uploadBtn}>
-          <Camera size={18} color="#0284C7" />
-          <Text style={styles.uploadBtnText}>Kamera</Text>
+        <Pressable onPress={() => pickImage(true)} style={styles.iconAction}>
+          <Camera size={20} color="#0284C7" />
+          <Text style={styles.iconActionText}>Kamera</Text>
         </Pressable>
       </View>
 
-      {/* Paper Width 58mm / 80mm */}
       <PaperWidthToggle
         value={config.paperWidthMm}
         onChange={(mm) => setConfig((prev) => ({ ...prev, paperWidthMm: mm }))}
       />
 
-      {/* Live Thermal Paper Preview (Draggable!) */}
-      <View style={styles.previewSection}>
-        <Text style={styles.previewHint}>
-          Preview Kertas {config.paperWidthMm}mm (Sentuh & geser gambar ke kanan/kiri/atas/bawah)
-        </Text>
+      {/* Draggable Paper Preview */}
+      <View style={styles.previewWrap}>
         <View
           {...panResponder.panHandlers}
           style={[
             styles.thermalPaper,
             {
               width: paperPreviewWidth,
-              minHeight: Math.max(220, previewTop + imgPreviewH + 28),
+              minHeight: Math.max(200, previewTop + imgPreviewH + 24),
             },
           ]}
         >
@@ -215,17 +200,14 @@ export default function ImagePrintScreen() {
               }}
             />
           ) : (
-            <View style={styles.emptyPreview}>
-              <ImagePlus size={32} color="#94A3B8" />
-              <Text style={styles.emptyPreviewText}>
-                Belum ada gambar.{'\n'}Tap "Upload Gambar" di atas.
-              </Text>
-            </View>
+            <Pressable onPress={() => pickImage(false)} style={styles.emptyPreview}>
+              <ImagePlus size={36} color="#94A3B8" />
+            </Pressable>
           )}
         </View>
       </View>
 
-      {/* D-Pad Nudge Controls */}
+      {/* D-Pad */}
       <LayoutNudgePad
         offsetX={config.offsetX}
         offsetY={config.offsetY}
@@ -235,24 +217,18 @@ export default function ImagePrintScreen() {
         onReset={() => setConfig((prev) => ({ ...prev, offsetX: 0, offsetY: 0 }))}
       />
 
-      {/* Scale, Alignment, Dithering & Contrast */}
+      {/* Compact Controls */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Pengaturan Layout & Kualitas Cetak</Text>
-
-        {/* Scale */}
         <View style={styles.controlRow}>
-          <View style={styles.labelRow}>
-            <ZoomIn size={15} color="#475569" />
-            <Text style={styles.controlLabel}>Ukuran Gambar</Text>
-          </View>
           <View style={styles.stepper}>
+            <ZoomIn size={16} color="#475569" />
             <Pressable
               onPress={() =>
                 setConfig((p) => ({ ...p, scalePercent: Math.max(25, p.scalePercent - 10) }))
               }
               style={styles.stepBtn}
             >
-              <Minus size={16} color="#0F172A" />
+              <Minus size={15} color="#0F172A" />
             </Pressable>
             <Text style={styles.stepVal}>{config.scalePercent}%</Text>
             <Pressable
@@ -261,14 +237,10 @@ export default function ImagePrintScreen() {
               }
               style={styles.stepBtn}
             >
-              <Plus size={16} color="#0F172A" />
+              <Plus size={15} color="#0F172A" />
             </Pressable>
           </View>
-        </View>
 
-        {/* Alignment */}
-        <View style={styles.controlRow}>
-          <Text style={styles.controlLabel}>Perataan</Text>
           <View style={styles.alignRow}>
             {(
               [
@@ -288,14 +260,12 @@ export default function ImagePrintScreen() {
           </View>
         </View>
 
-        {/* Dithering */}
-        <Text style={styles.controlLabel}>Mode Hitam-Putih (Dithering)</Text>
         <View style={styles.ditherRow}>
           {(
             [
-              { key: 'floyd-steinberg', label: 'Floyd-Steinberg' },
+              { key: 'floyd-steinberg', label: 'Floyd' },
               { key: 'atkinson', label: 'Atkinson' },
-              { key: 'threshold', label: 'Tajam / Logo' },
+              { key: 'threshold', label: 'Tajam' },
             ] as { key: DitherMode; label: string }[]
           ).map((mode) => (
             <Pressable
@@ -316,19 +286,17 @@ export default function ImagePrintScreen() {
               </Text>
             </Pressable>
           ))}
-        </View>
 
-        {/* Auto Cut */}
-        <View style={styles.controlRow}>
-          <Text style={styles.controlLabel}>Potong Kertas Otomatis (Auto-Cut 80mm)</Text>
-          <Switch
-            value={config.autoCut}
-            onValueChange={(v) => setConfig((p) => ({ ...p, autoCut: v }))}
-          />
+          <View style={styles.cutToggle}>
+            <Scissors size={15} color="#475569" />
+            <Switch
+              value={config.autoCut}
+              onValueChange={(v) => setConfig((p) => ({ ...p, autoCut: v }))}
+            />
+          </View>
         </View>
       </View>
 
-      {/* Print Button -> Opens Connect Modal if not connected */}
       <Pressable
         onPress={handlePrintImage}
         disabled={preparing || isPrinting}
@@ -340,9 +308,7 @@ export default function ImagePrintScreen() {
           <Printer size={20} color="#FFFFFF" />
         )}
         <Text style={styles.printBtnText}>
-          {connectedPrinter
-            ? `Cetak ke ${connectedPrinter.name}`
-            : 'Cetak Gambar (Pilih Printer)'}
+          {connectedPrinter ? `Cetak (${connectedPrinter.name})` : 'Cetak'}
         </Text>
       </Pressable>
     </ScrollView>
@@ -355,15 +321,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   content: {
-    padding: 16,
-    gap: 14,
-    paddingBottom: 36,
+    padding: 14,
+    gap: 12,
+    paddingBottom: 32,
   },
-  uploadRow: {
+  topRow: {
     flexDirection: 'row',
     gap: 10,
   },
-  uploadBtn: {
+  iconAction: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -373,21 +339,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#BAE6FD',
     borderRadius: 10,
-    paddingVertical: 12,
+    paddingVertical: 11,
   },
-  uploadBtnText: {
+  iconActionText: {
     fontSize: 13,
     fontWeight: '700',
     color: '#0284C7',
   },
-  previewSection: {
+  previewWrap: {
     alignItems: 'center',
-    gap: 8,
-  },
-  previewHint: {
-    fontSize: 12,
-    color: '#64748B',
-    textAlign: 'center',
   },
   thermalPaper: {
     backgroundColor: '#FFFFFF',
@@ -396,62 +356,35 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     overflow: 'hidden',
     position: 'relative',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
+    elevation: 2,
   },
   emptyPreview: {
     flex: 1,
-    minHeight: 220,
+    minHeight: 200,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    padding: 20,
-  },
-  emptyPreviewText: {
-    fontSize: 13,
-    color: '#94A3B8',
-    textAlign: 'center',
-    lineHeight: 19,
   },
   card: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: 12,
-    padding: 14,
-    gap: 12,
-  },
-  cardTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
+    padding: 12,
+    gap: 10,
   },
   controlRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  labelRow: {
+  stepper: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  controlLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#334155',
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
   stepBtn: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: 8,
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
@@ -460,20 +393,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepVal: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: '#0F172A',
-    minWidth: 44,
+    minWidth: 38,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
   alignRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 5,
   },
   alignBtn: {
-    width: 38,
-    height: 34,
+    width: 34,
+    height: 32,
     borderRadius: 8,
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
@@ -487,11 +420,12 @@ const styles = StyleSheet.create({
   },
   ditherRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
   },
   ditherChip: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -510,14 +444,19 @@ const styles = StyleSheet.create({
   ditherTextActive: {
     color: '#FFFFFF',
   },
+  cutToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   printBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    gap: 8,
     backgroundColor: '#0284C7',
     borderRadius: 12,
-    paddingVertical: 15,
+    paddingVertical: 14,
   },
   printBtnText: {
     fontSize: 15,

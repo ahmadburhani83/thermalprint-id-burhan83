@@ -1,6 +1,10 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { EscPosBuilder } from '../escpos/commands';
-import { sendEscPosBytes } from '../services/printerTransport';
+import {
+  connectThermalPrinter,
+  disconnectThermalPrinter,
+  sendEscPosBytes,
+} from '../services/printerTransport';
 import { appendPrintHistory, savePrinterDevice } from '../services/storage';
 import { PaperWidthMm, PrinterDevice, PrintJobResult } from '../types/printer';
 
@@ -72,6 +76,7 @@ export function PrinterProvider({ children }: { children: React.ReactNode }) {
 
   const connectAndPrintIfPending = useCallback(
     async (device: PrinterDevice) => {
+      await connectThermalPrinter(device);
       setConnectedPrinter(device);
       await savePrinterDevice(device);
       setIsConnectModalOpen(false);
@@ -85,6 +90,7 @@ export function PrinterProvider({ children }: { children: React.ReactNode }) {
   );
 
   const disconnectPrinter = useCallback(() => {
+    disconnectThermalPrinter().catch(() => {});
     setConnectedPrinter(null);
   }, []);
 

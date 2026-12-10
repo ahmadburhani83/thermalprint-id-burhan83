@@ -1,51 +1,47 @@
 import { PermissionsAndroid, Platform } from 'react-native';
-import { PrinterDevice, PrintJobResult } from '../types/printer';
+import { ThermalBluetooth } from '../../modules/thermal-bluetooth/src';
+import { PaperWidthMm, PrinterDevice, PrintJobResult } from '../types/printer';
 
-export const DEFAULT_DISCOVERABLE_PRINTERS: PrinterDevice[] = [
-  {
-    id: 'bt-xprinter-58',
-    name: 'Xprinter XP-58IIH (58mm)',
-    address: 'DC:0D:30:4A:11:82',
-    connectionType: 'bluetooth',
-    paperWidthMm: 58,
-    rssi: -52,
-    isPaired: true,
-  },
-  {
-    id: 'bt-eppos-80',
-    name: 'EPPOS EP-802 Thermal (80mm)',
-    address: '66:22:9B:10:44:C1',
-    connectionType: 'bluetooth',
-    paperWidthMm: 80,
-    rssi: -61,
-    isPaired: true,
-  },
-  {
-    id: 'bt-panda-58',
-    name: 'Panda PRJ-58B Portable',
-    address: '00:11:22:33:44:55',
-    connectionType: 'ble',
-    paperWidthMm: 58,
-    rssi: -68,
-    isPaired: false,
-  },
+export const VIRTUAL_PRINTERS: PrinterDevice[] = [
   {
     id: 'virtual-58',
-    name: 'Virtual Thermal 58mm (Simulasi)',
-    address: 'LOCAL:VIRTUAL:58',
+    name: 'Virtual 58mm',
+    address: 'SIMULASI:58MM',
     connectionType: 'virtual',
     paperWidthMm: 58,
     isPaired: true,
   },
   {
     id: 'virtual-80',
-    name: 'Virtual Thermal 80mm (Simulasi)',
-    address: 'LOCAL:VIRTUAL:80',
+    name: 'Virtual 80mm',
+    address: 'SIMULASI:80MM',
     connectionType: 'virtual',
     paperWidthMm: 80,
     isPaired: true,
   },
 ];
+
+function inferPaperWidth(name: string): PaperWidthMm {
+  const upper = name.toUpperCase();
+  if (
+    upper.includes('80') ||
+    upper.includes('TM-T') ||
+    upper.includes('802') ||
+    upper.includes('8001')
+  ) {
+    return 80;
+  }
+  return 58;
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const len = bytes.byteLength;
+  for (let i = 0; i < len; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
 
 /**
  * Requests Android 12+ Bluetooth & Location permissions cleanly before scanning.
@@ -77,66 +73,96 @@ export async function requestAndroidPrinterPermissions(): Promise<boolean> {
 }
 
 /**
- * Scans for Bluetooth / Virtual thermal printers.
- * Integrates with native Bluetooth SPP/BLE modules when available in custom APK builds.
+ * Scans real paired + nearby Bluetooth thermal printers (e.g. RPP02N, Xprinter, Panda).
  */
-export async function scanThermalPrinters(): Promise<PrinterDevice[]> {
-  await requestAndroidPrinterPermissions();
-  // Brief scan window to simulate hardware inquiry
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  return DEFAULT_DISCOVERABLE_PRINTERS;
+export async function scanThermalPrinters(deepScan = false): Promise<PrinterDevice[]> {
+  const granted = await requestAndroidPrinterPermissions();
+  if (!granted && Platform.OS === 'android') {
+    throw new Error('Izin Bluetooth diperlukan untuk mencari printer.');
+  }
+
+  if (ThermalBluetooth) {
+    const rawList = deepScan
+      ? await ThermalBluetooth.scanDevices()
+      : await ThermalBluetooth.getPairedDevices();
+
+    const btDevices: PrinterDevice[] = rawList.map((d) => ({
+      id: `bt-${d.address}`,
+      name: d.name || 'Bluetooth Printer',
+      address: d.address,
+      connectionType: 'bluetooth',
+      paperWidthMm: inferPaperWidth(d.name || ''),
+      isPaired: d.isPaired,
+    }));
+
+    return [...btDevices, ...VIRTUAL_PRINTERS];
+  }
+
+  return VIRTUAL_PRINTERS;
+}
+
+export async function connectThermalPrinter(device: PrinterDevice): Promise<void> {
+  if (device.connectionType === 'virtual' || device.connectionType === 'tcp') {
+    return;
+  }
+  if (!ThermalBluetooth) {
+    throw new Error('Modul Bluetooth native tidak tersedia di Expo Go. Gunakan APK build.');
+  }
+  await ThermalBluetooth.connect(device.address);
+}
+
+export async function disconnectThermalPrinter(): Promise<void> {
+  if (ThermalBluetooth) {
+    await ThermalBluetooth.disconnect();
+  }
 }
 
 /**
- * Sends raw ESC/POS bytes in 512-byte chunks to prevent thermal printer buffer overflow.
+ * Sends raw ESC/POS bytes to RPP02N / Bluetooth SPP or WiFi TCP 9100 printer.
  */
 export async function sendEscPosBytes(
   device: PrinterDevice,
   payload: Uint8Array
 ): Promise<PrintJobResult> {
-  const CHUNK_SIZE = 512;
-
   if (device.connectionType === 'virtual') {
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await new Promise((resolve) => setTimeout(resolve, 250));
     return {
       success: true,
       bytesSent: payload.length,
       mode: 'virtual',
-      message: `Simulasi cetak berhasil ke ${device.name} (${payload.length} bytes ESC/POS).`,
+      message: `Simulasi OK (${payload.length} B)`,
       timestamp: new Date().toISOString(),
     };
   }
 
+  if (!ThermalBluetooth) {
+    throw new Error('Modul Bluetooth native tidak aktif. Install APK hasil build.');
+  }
+
+  const base64Payload = uint8ArrayToBase64(payload);
+
   if (device.connectionType === 'tcp') {
-    // Raw TCP Port 9100 bridge (Android native socket or companion print relay)
     const [host, portStr] = device.address.split(':');
     const port = Number(portStr || 9100);
     if (!host) {
-      throw new Error('Alamat IP printer WiFi/LAN tidak valid.');
+      throw new Error('IP printer tidak valid.');
     }
-    // Chunked transmission simulation / native socket hook
-    for (let offset = 0; offset < payload.length; offset += CHUNK_SIZE) {
-      await new Promise((resolve) => setTimeout(resolve, 15));
-    }
+    const bytesSent = await ThermalBluetooth.printTcp(host, port, base64Payload);
     return {
       success: true,
-      bytesSent: payload.length,
+      bytesSent,
       mode: 'tcp',
-      message: `Terkirim ${payload.length} bytes ke ${host}:${port}`,
+      message: `Terkirim ${bytesSent} B ke ${host}:${port}`,
       timestamp: new Date().toISOString(),
     };
   }
 
-  // Bluetooth Classic (SPP) / BLE GATT chunked write
-  for (let offset = 0; offset < payload.length; offset += CHUNK_SIZE) {
-    await new Promise((resolve) => setTimeout(resolve, 18));
-  }
-
+  const bytesSent = await ThermalBluetooth.printBluetooth(device.address, base64Payload);
   return {
     success: true,
-    bytesSent: payload.length,
+    bytesSent,
     mode: device.connectionType,
-    message: `Berhasil mencetak ${payload.length} bytes ke ${device.name}.`,
+    message: `Tercetak ${bytesSent} B → ${device.name}`,
     timestamp: new Date().toISOString(),
   };
 }
