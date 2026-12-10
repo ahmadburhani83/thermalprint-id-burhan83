@@ -54,7 +54,6 @@ export async function requestAndroidPrinterPermissions(): Promise<boolean> {
       const results = await PermissionsAndroid.requestMultiple([
         PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
         PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
-        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
       ]);
       return (
         results[PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN] ===

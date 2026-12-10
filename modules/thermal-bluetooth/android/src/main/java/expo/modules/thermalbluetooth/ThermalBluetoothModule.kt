@@ -73,7 +73,11 @@ class ThermalBluetoothModule : Module() {
       if (!adapter.isEnabled) {
         throw Exception("Bluetooth belum aktif. Silakan aktifkan Bluetooth terlebih dahulu.")
       }
-      val bonded = adapter.bondedDevices ?: emptySet()
+      val bonded = try {
+        adapter.bondedDevices ?: emptySet()
+      } catch (se: SecurityException) {
+        throw Exception("Izin Perangkat di Sekitar (Bluetooth) belum diberikan di Android 12.")
+      }
       bonded.map { dev ->
         mapOf(
           "name" to (dev.name ?: "Thermal Printer"),
