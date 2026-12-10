@@ -40,13 +40,13 @@ const INITIAL_CONFIG: ImageLayoutConfig = {
   paperWidthMm: 58,
   offsetX: 0,
   offsetY: 0,
-  feedBottom: 3,
+  feedBottom: 1,
   scalePercent: 90,
   align: 'center',
   ditherMode: 'floyd-steinberg',
   brightness: 0,
   contrast: 10,
-  autoCut: true,
+  autoCut: false,
 };
 
 export default function ImagePrintScreen() {

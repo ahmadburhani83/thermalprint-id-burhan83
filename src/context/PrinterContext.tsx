@@ -112,7 +112,7 @@ export function PrinterProvider({ children }: { children: React.ReactNode }) {
   );
 
   const printTestPage = useCallback(async (device: PrinterDevice): Promise<PrintJobResult> => {
-    const testBytes = new EscPosBuilder()
+    const builder = new EscPosBuilder()
       .initialize()
       .align('center')
       .setFont({ bold: true })
@@ -121,11 +121,13 @@ export function PrinterProvider({ children }: { children: React.ReactNode }) {
       .line(`PRINTER: ${device.name}`)
       .line(`LEBAR KERTAS: ${device.paperWidthMm}MM`)
       .line('STATUS: KONEKSI OK')
-      .feedLines(3)
-      .cut(true)
-      .build();
+      .feedLines(1);
 
-    return sendEscPosBytes(device, testBytes);
+    if (device.paperWidthMm === 80) {
+      builder.cut(true);
+    }
+
+    return sendEscPosBytes(device, builder.build());
   }, []);
 
   return (

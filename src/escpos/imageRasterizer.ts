@@ -186,13 +186,15 @@ function applyDithering(
 }
 
 /**
- * Generates complete ESC/POS payload for printing an image with X/Y offset & paper cut.
+ * Generates complete ESC/POS payload for printing an image with X/Y offset & clean stop.
+ * Splits raster data into 64-row bands to prevent buffer overflow on 58mm printers (e.g. RPP02N).
  */
 export function buildImageEscPos(
   img: RgbaImage,
   config: ImageLayoutConfig
 ): Uint8Array {
   const { widthDots, heightDots, packed } = rasterizeRgbaToMono(img, config);
+  const bytesPerRow = widthDots / 8;
   const builder = new EscPosBuilder()
     .initialize()
     .align('left');
@@ -201,8 +203,15 @@ export function buildImageEscPos(
     builder.feedDots(config.offsetY);
   }
 
-  builder.rasterImage(widthDots, heightDots, packed);
-  builder.feedLines(config.feedBottom);
+  const MAX_BAND_HEIGHT = 64;
+  for (let y = 0; y < heightDots; y += MAX_BAND_HEIGHT) {
+    const bandHeight = Math.min(MAX_BAND_HEIGHT, heightDots - y);
+    const startByte = y * bytesPerRow;
+    const endByte = (y + bandHeight) * bytesPerRow;
+    builder.rasterImage(widthDots, bandHeight, packed.subarray(startByte, endByte));
+  }
+
+  builder.feedLines(Math.max(1, config.feedBottom));
 
   if (config.autoCut) {
     builder.cut(true);

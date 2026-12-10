@@ -188,7 +188,7 @@ class ThermalBluetoothModule : Module() {
 
       try {
         val out = sock.outputStream
-        val chunkSize = 512
+        val chunkSize = 128
         var offset = 0
         while (offset < payload.size) {
           val len = minOf(chunkSize, payload.size - offset)
@@ -196,7 +196,7 @@ class ThermalBluetoothModule : Module() {
           out.flush()
           offset += len
           if (offset < payload.size) {
-            Thread.sleep(15)
+            Thread.sleep(25)
           }
         }
         out.flush()
@@ -210,7 +210,17 @@ class ThermalBluetoothModule : Module() {
         activeSocket = freshSock
         activeAddress = address
         val out = freshSock.outputStream
-        out.write(payload)
+        val chunkSize = 128
+        var offset = 0
+        while (offset < payload.size) {
+          val len = minOf(chunkSize, payload.size - offset)
+          out.write(payload, offset, len)
+          out.flush()
+          offset += len
+          if (offset < payload.size) {
+            Thread.sleep(25)
+          }
+        }
         out.flush()
       }
 
