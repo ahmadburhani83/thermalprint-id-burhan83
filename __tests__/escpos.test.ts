@@ -62,7 +62,7 @@ describe('ESC/POS Image Rasterizer (58mm & 80mm)', () => {
 
   it('emits ESC J feedDots when offsetY > 0 and GS v 0 raster command', () => {
     const img = createSolidRgba(16, 16, 0, 0, 0);
-    const bytes = buildImageEscPos(img, { ...baseConfig, offsetY: 24 });
+    const bytes = buildImageEscPos(img, { ...baseConfig, offsetY: 24, feedBottom: 1 });
 
     // Starts with ESC @ (0x1B 0x40)
     expect(bytes[0]).toBe(0x1b);
@@ -77,6 +77,11 @@ describe('ESC/POS Image Rasterizer (58mm & 80mm)', () => {
       (_, i) => bytes[i] === 0x1d && bytes[i + 1] === 0x76 && bytes[i + 2] === 0x30
     );
     expect(hasRaster).toBe(true);
+    // Contains 1 cm (80 dots) bottom feed ESC J 80 (0x1B 0x4A 0x50)
+    const hasBottom1Cm = bytes.some(
+      (_, i) => bytes[i] === 0x1b && bytes[i + 1] === 0x4a && bytes[i + 2] === 80
+    );
+    expect(hasBottom1Cm).toBe(true);
   });
 });
 

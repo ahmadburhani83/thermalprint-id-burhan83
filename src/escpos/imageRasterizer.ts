@@ -211,7 +211,9 @@ export function buildImageEscPos(
     builder.rasterImage(widthDots, bandHeight, packed.subarray(startByte, endByte));
   }
 
-  builder.feedLines(Math.max(1, config.feedBottom));
+  // 1 cm (10 mm @ 8 dots/mm = 80 dots) bottom margin before tear bar / cut
+  const bottomDots = Math.max(80, config.feedBottom * 28);
+  builder.feedDots(bottomDots);
 
   if (config.autoCut) {
     builder.cut(true);

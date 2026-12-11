@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.thermalprint.id",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#0F172A",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

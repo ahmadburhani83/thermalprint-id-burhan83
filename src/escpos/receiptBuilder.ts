@@ -178,7 +178,8 @@ export function buildReceiptEscPos(data: ReceiptData): Uint8Array {
     builder.feedLines(1).align('center').qrCode(data.qrValue.trim(), 5).feedLines(1);
   }
 
-  builder.feedLines(layout.feedBottom);
+  // Ensure at least 1 cm (80 dots) bottom margin before tear bar / cut
+  builder.feedDots(Math.max(80, layout.feedBottom * 28));
 
   if (layout.autoCut) {
     builder.cut(true);
