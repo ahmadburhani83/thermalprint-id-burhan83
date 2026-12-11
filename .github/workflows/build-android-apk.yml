@@ -35,46 +35,26 @@ jobs:
       - name: Prebuild Android project
         run: npx expo prebuild --platform android --non-interactive
 
+      - name: Optimize Gradle properties for Realme / Android 12
+        run: |
+          sed -i 's/reactNativeArchitectures=.*/reactNativeArchitectures=armeabi-v7a,arm64-v8a/' android/gradle.properties
+          sed -i 's/expo.useLegacyPackaging=false/expo.useLegacyPackaging=true/' android/gradle.properties
+
       - name: Build Release APK
         working-directory: android
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleRelease --no-daemon
 
-      - name: Zipalign & Sign APK (v2/v3 for Android 12+)
+      - name: Verify APK Signature & Prepare Artifact
         run: |
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          echo "Using build-tools: $BUILD_TOOLS"
-
-          RAW_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          echo "Found raw APK: $RAW_APK"
-
-          KEYSTORE_PATH="$HOME/.android/thermalprint-release.keystore"
-          mkdir -p "$HOME/.android"
-          if [ ! -f "$KEYSTORE_PATH" ]; then
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_PATH" \
-              -alias thermalprint \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass android123 -keypass android123 \
-              -dname "CN=ThermalPrint ID, OU=Mobile, O=ThermalPrint, L=Jakarta, C=ID"
-          fi
-
+          APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          echo "Built APK: $APK_PATH"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK_PATH"
           mkdir -p dist
-          "$BUILD_TOOLS/zipalign" -p -f 4 "$RAW_APK" dist/app-aligned.apk
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks "$KEYSTORE_PATH" \
-            --ks-key-alias thermalprint \
-            --ks-pass pass:android123 \
-            --key-pass pass:android123 \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            --out dist/ThermalPrint-ID.apk \
-            dist/app-aligned.apk
-
-          "$BUILD_TOOLS/apksigner" verify --verbose dist/ThermalPrint-ID.apk
+          cp "$APK_PATH" dist/ThermalPrint-ID-v2.apk
 
       - name: Upload Signed APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ThermalPrint-ID-signed-apk
-          path: dist/ThermalPrint-ID.apk
+          path: dist/ThermalPrint-ID-v2.apk
