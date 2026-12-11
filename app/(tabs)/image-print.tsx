@@ -9,6 +9,8 @@ import {
   Minus,
   Plus,
   Printer,
+  RotateCcw,
+  RotateCw,
   Scissors,
   ZoomIn,
 } from 'lucide-react-native';
@@ -42,12 +44,28 @@ const INITIAL_CONFIG: ImageLayoutConfig = {
   offsetY: 0,
   feedBottom: 1,
   scalePercent: 90,
+  rotationDeg: 0,
   align: 'center',
   ditherMode: 'floyd-steinberg',
   brightness: 0,
   contrast: 10,
   autoCut: false,
 };
+
+function normalizeDeg(deg: number): number {
+  let d = ((deg + 180) % 360 + 360) % 360 - 180;
+  return Math.round(d);
+}
+
+function getTouchAngleAndDistance(touches: readonly { pageX: number; pageY: number }[]) {
+  const [t1, t2] = touches;
+  const dx = t2.pageX - t1.pageX;
+  const dy = t2.pageY - t1.pageY;
+  return {
+    angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+    distance: Math.hypot(dx, dy),
+  };
+}
 
 export default function ImagePrintScreen() {
   const { requestPrint, isPrinting, connectedPrinter } = usePrinter();
@@ -57,6 +75,20 @@ export default function ImagePrintScreen() {
   const [preparing, setPreparing] = useState(false);
 
   const dragStartRef = useRef({ x: 0, y: 0 });
+  const twoFingerRef = useRef<{
+    active: boolean;
+    startTouchAngle: number;
+    startRotation: number;
+    startDistance: number;
+    startScale: number;
+  }>({
+    active: false,
+    startTouchAngle: 0,
+    startRotation: 0,
+    startDistance: 1,
+    startScale: 90,
+  });
+
   const configRef = useRef(config);
   configRef.current = config;
 
@@ -69,18 +101,64 @@ export default function ImagePrintScreen() {
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: () => {
-          dragStartRef.current = {
-            x: configRef.current.offsetX,
-            y: configRef.current.offsetY,
-          };
+        onPanResponderGrant: (evt) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches.length >= 2) {
+            const { angle, distance } = getTouchAngleAndDistance(touches);
+            twoFingerRef.current = {
+              active: true,
+              startTouchAngle: angle,
+              startRotation: configRef.current.rotationDeg,
+              startDistance: Math.max(1, distance),
+              startScale: configRef.current.scalePercent,
+            };
+          } else {
+            twoFingerRef.current.active = false;
+            dragStartRef.current = {
+              x: configRef.current.offsetX,
+              y: configRef.current.offsetY,
+            };
+          }
         },
-        onPanResponderMove: (_, gesture) => {
-          const deltaDotsX = Math.round(gesture.dx / dotToPreviewScale);
-          const deltaDotsY = Math.round(gesture.dy / dotToPreviewScale);
-          const nextX = Math.max(-140, Math.min(140, dragStartRef.current.x + deltaDotsX));
-          const nextY = Math.max(0, Math.min(200, dragStartRef.current.y + deltaDotsY));
-          setConfig((prev) => ({ ...prev, offsetX: nextX, offsetY: nextY }));
+        onPanResponderMove: (evt, gesture) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches.length >= 2) {
+            const { angle, distance } = getTouchAngleAndDistance(touches);
+            if (!twoFingerRef.current.active) {
+              twoFingerRef.current = {
+                active: true,
+                startTouchAngle: angle,
+                startRotation: configRef.current.rotationDeg,
+                startDistance: Math.max(1, distance),
+                startScale: configRef.current.scalePercent,
+              };
+              return;
+            }
+            const deltaAngle = angle - twoFingerRef.current.startTouchAngle;
+            const nextRotation = normalizeDeg(twoFingerRef.current.startRotation + deltaAngle);
+            const scaleRatio = distance / twoFingerRef.current.startDistance;
+            const nextScale = Math.max(
+              25,
+              Math.min(150, Math.round(twoFingerRef.current.startScale * scaleRatio))
+            );
+            setConfig((prev) => ({
+              ...prev,
+              rotationDeg: nextRotation,
+              scalePercent: nextScale,
+            }));
+          } else if (!twoFingerRef.current.active) {
+            const deltaDotsX = Math.round(gesture.dx / dotToPreviewScale);
+            const deltaDotsY = Math.round(gesture.dy / dotToPreviewScale);
+            const nextX = Math.max(-140, Math.min(140, dragStartRef.current.x + deltaDotsX));
+            const nextY = Math.max(0, Math.min(200, dragStartRef.current.y + deltaDotsY));
+            setConfig((prev) => ({ ...prev, offsetX: nextX, offsetY: nextY }));
+          }
+        },
+        onPanResponderRelease: () => {
+          twoFingerRef.current.active = false;
+        },
+        onPanResponderTerminate: () => {
+          twoFingerRef.current.active = false;
         },
       }),
     [dotToPreviewScale]
@@ -122,11 +200,16 @@ export default function ImagePrintScreen() {
     setPreparing(true);
     try {
       const targetWidth = Math.max(64, Math.round((maxDots * config.scalePercent) / 100));
-      const manipulated = await ImageManipulator.manipulateAsync(
-        imageUri,
-        [{ resize: { width: targetWidth } }],
-        { format: ImageManipulator.SaveFormat.PNG, base64: true }
-      );
+      const actions: ImageManipulator.Action[] = [];
+      if (config.rotationDeg !== 0) {
+        actions.push({ rotate: config.rotationDeg });
+      }
+      actions.push({ resize: { width: targetWidth } });
+
+      const manipulated = await ImageManipulator.manipulateAsync(imageUri, actions, {
+        format: ImageManipulator.SaveFormat.PNG,
+        base64: true,
+      });
 
       if (!manipulated.base64) {
         throw new Error('Gagal memproses PNG.');
@@ -175,7 +258,7 @@ export default function ImagePrintScreen() {
         onChange={(mm) => setConfig((prev) => ({ ...prev, paperWidthMm: mm }))}
       />
 
-      {/* Draggable Paper Preview */}
+      {/* Draggable + 2-Finger Rotatable Paper Preview */}
       <View style={styles.previewWrap}>
         <View
           {...panResponder.panHandlers}
@@ -197,6 +280,7 @@ export default function ImagePrintScreen() {
                 top: previewTop,
                 width: imgPreviewW,
                 height: imgPreviewH,
+                transform: [{ rotate: `${config.rotationDeg}deg` }],
               }}
             />
           ) : (
@@ -214,7 +298,9 @@ export default function ImagePrintScreen() {
         onChange={(nextX, nextY) =>
           setConfig((prev) => ({ ...prev, offsetX: nextX, offsetY: nextY }))
         }
-        onReset={() => setConfig((prev) => ({ ...prev, offsetX: 0, offsetY: 0 }))}
+        onReset={() =>
+          setConfig((prev) => ({ ...prev, offsetX: 0, offsetY: 0, rotationDeg: 0 }))
+        }
       />
 
       {/* Compact Controls */}
@@ -257,6 +343,38 @@ export default function ImagePrintScreen() {
                 <Icon size={16} color={config.align === key ? '#FFFFFF' : '#334155'} />
               </Pressable>
             ))}
+          </View>
+        </View>
+
+        {/* Rotation Row (2-finger gesture + quick 90° / reset) */}
+        <View style={styles.controlRow}>
+          <View style={styles.stepper}>
+            <RotateCw size={16} color="#475569" />
+            <Text style={styles.stepVal}>{config.rotationDeg}°</Text>
+          </View>
+          <View style={styles.alignRow}>
+            <Pressable
+              onPress={() =>
+                setConfig((p) => ({ ...p, rotationDeg: normalizeDeg(p.rotationDeg - 90) }))
+              }
+              style={styles.stepBtn}
+            >
+              <RotateCcw size={15} color="#0F172A" />
+            </Pressable>
+            <Pressable
+              onPress={() =>
+                setConfig((p) => ({ ...p, rotationDeg: normalizeDeg(p.rotationDeg + 90) }))
+              }
+              style={styles.stepBtn}
+            >
+              <RotateCw size={15} color="#0F172A" />
+            </Pressable>
+            <Pressable
+              onPress={() => setConfig((p) => ({ ...p, rotationDeg: 0 }))}
+              style={styles.resetChip}
+            >
+              <Text style={styles.resetChipText}>0°</Text>
+            </Pressable>
           </View>
         </View>
 
@@ -391,6 +509,22 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  resetChip: {
+    paddingHorizontal: 10,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#E0F2FE',
+    borderWidth: 1,
+    borderColor: '#7DD3FC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0284C7',
+    fontVariant: ['tabular-nums'],
   },
   stepVal: {
     fontSize: 12,

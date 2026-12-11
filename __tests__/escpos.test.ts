@@ -27,6 +27,7 @@ describe('ESC/POS Image Rasterizer (58mm & 80mm)', () => {
     offsetY: 0,
     feedBottom: 3,
     scalePercent: 100,
+    rotationDeg: 0,
     align: 'center',
     ditherMode: 'threshold',
     brightness: 0,

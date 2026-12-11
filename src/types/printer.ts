@@ -43,6 +43,7 @@ export interface ImageLayoutConfig {
   offsetY: number; // top feed in dots (0 .. +240)
   feedBottom: number; // bottom feed lines (1 .. 8)
   scalePercent: number; // 20 .. 150
+  rotationDeg: number; // -180 .. +180
   align: TextAlign;
   ditherMode: DitherMode;
   brightness: number; // -80 .. +80
